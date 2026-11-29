@@ -252,9 +252,9 @@ class HelpScreen extends StatelessWidget {
                     '"Make animation…" on an image card turns it into an '
                         'animation, starting from the best guess; set the '
                         'frame size there. "Back to image" undoes it.',
-                    '"Not an animation" asks first, then moves the file back '
-                        'to Images; Restore (or Undo on the message) brings it '
-                        'back.',
+                    '"Not an animation" (on a detected animation) asks first, '
+                        'then moves the file back to Images; Restore (or Undo '
+                        'on the message) brings it back.',
                     'Edit on an animation card sets the speed (fps), the '
                         'frame size, the number of frames, and which row of a '
                         'grid plays (or all rows). The mouse wheel over the '

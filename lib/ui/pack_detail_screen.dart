@@ -3132,7 +3132,8 @@ class _AnimationEditorState extends State<AnimationEditor> {
                                   : () => _reset(widget.current),
                               child: const Text('Undo'),
                             ),
-                          if (!widget.isNew)
+                          // Made by hand: Back to image already does it.
+                          if (!widget.isNew && !widget.manual)
                             TextButton.icon(
                               onPressed: _saving ? null : _confirmNotAnimation,
                               icon: const Icon(Icons.image_outlined, size: 18),

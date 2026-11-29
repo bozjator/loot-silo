@@ -203,6 +203,55 @@ void main() {
     expect(sidecarJson().containsKey('animations'), isFalse);
   });
 
+  test('a frame count on a grid with empty rows keeps its frame size', () {
+    // pirates_100.png: 312×288, a 12 × 8 grid of 26×36 with 48 cells used.
+    // `frames: 48` alone re-slices to 6 × 8 of 52×36, so `frame_w` is kept.
+    png('char/pirates.png', 312, 288);
+    final base = guessStrip('char/pirates.png', 312, 288);
+    const made = SpriteAnim(
+      path: 'char/pirates.png',
+      kind: AnimKind.sheet,
+      frameW: 26,
+      frameH: 36,
+      cols: 12,
+      rows: 8,
+      frameTotal: 48,
+    );
+    saveAnimationOverride(tmp.path, base, made, manual: true);
+    expect(sidecarJson()['animations'], {
+      'char/pirates.png': {
+        'manual': true,
+        'frame_w': 26,
+        'frame_h': 36,
+        'frames': 48,
+      },
+    });
+    final a = loadPackContents(tmp.path, [
+      ('char/pirates.png', 1),
+    ]).animations.single;
+    expect((a.frameW, a.frameH, a.cols, a.rows), (26, 36, 12, 8));
+    expect(a.frameCount, 48);
+    expect(a, made, reason: 'the editor is not dirty after the rescan');
+  });
+
+  test('a version 1 `frames` override without `frame_w` still re-slices', () {
+    // As Loot Silo 1.0.0 saved the pirates sheet: no frame_w.
+    png('char/pirates.png', 312, 288);
+    File(p.join(tmp.path, 'asset_pack.json')).writeAsStringSync(
+      jsonEncode({
+        'format_version': 1,
+        'animations': {
+          'char/pirates.png': {'manual': true, 'frame_h': 36, 'frames': 48},
+        },
+      }),
+    );
+    final a = loadPackContents(tmp.path, [
+      ('char/pirates.png', 1),
+    ]).animations.single;
+    expect((a.frameW, a.frameH, a.cols, a.rows), (52, 36, 6, 8));
+    expect(a.frameCount, 48);
+  });
+
   test('PackContents.matching keeps only matching files and animations', () {
     const seq = SpriteAnim(
       path: 'fx/smoke_1.png',

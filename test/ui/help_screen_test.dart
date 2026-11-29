@@ -115,7 +115,10 @@ void main() {
     expect(text, contains('stays one image'));
     expect(text, contains('combine them into one'));
     expect(text, contains('"Make animation…"'));
-    expect(text, contains('"Not an animation" asks first'));
+    expect(
+      text,
+      contains('"Not an animation" (on a detected animation) asks first'),
+    );
     expect(text, contains('Only Save writes it'));
   });
 

@@ -3899,6 +3899,8 @@ void main() {
       await tester.pump();
       await tester.tap(edit);
       await pumpUntil(tester, find.text('Back to image'));
+      // Made by hand: Back to image is the one way back.
+      expect(find.text('Not an animation'), findsNothing);
       await tester.tap(find.text('Back to image'));
       await pumpUntilGone(tester, find.textContaining('Animations ('));
       expect(sidecar(), isNot(contains('manual')));

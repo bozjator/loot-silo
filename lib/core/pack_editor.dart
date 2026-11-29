@@ -543,10 +543,24 @@ PackSidecar saveAnimationOverride(
   final keepManual = manual || (previous is Map && previous['manual'] == true);
   final animations = {...old.animations}..remove(detected.path);
   if (anim != null) {
+    // With a total frame count the width usually follows from it, so
+    // `frame_w` is left out, unless re-slicing by the count lands on another
+    // grid (26×36 cells, 48 of 96 used, would come back as 52×36).
+    final byCount = applyOverride(detected, {
+      if (anim.frameH != detected.frameH) 'frame_h': anim.frameH,
+      'frames': ?anim.frameTotal,
+    });
+    final widthFollows =
+        anim.frameTotal != null &&
+        byCount.frameW == anim.frameW &&
+        byCount.cols == anim.cols &&
+        byCount.rows == anim.rows &&
+        byCount.frameTotal == anim.frameTotal;
     final o = <String, Object?>{
       if (keepManual) 'manual': true,
-      // With a total frame count, the frame width follows from it.
-      if (anim.frameTotal == null && anim.frameW != detected.frameW)
+      if (anim.frameTotal != null
+          ? !widthFollows
+          : anim.frameW != detected.frameW)
         'frame_w': anim.frameW,
       if (anim.frameH != detected.frameH) 'frame_h': anim.frameH,
       if (anim.fps != SpriteAnim.defaultFps) 'fps': anim.fps,

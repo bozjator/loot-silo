@@ -1116,18 +1116,43 @@ bool isNotAnimation(Object? override) => override == false;
 
 /// Applies a sidecar override `{frame_w, frame_h, fps, frames, rows, zoom}`
 /// to [a]. `frames` (total frame count, sheets only) is applied after the
-/// size; a count that doesn't fit the sheet is ignored. `rows` is the
+/// size; a count that doesn't fit the sheet is ignored. With `frame_w`
+/// too, a count that fits that grid only skips its last cells (the grid
+/// stays, even with whole rows left empty); otherwise the sheet is
+/// re-sliced to the count ([SpriteAnim.withFrameCount]). `rows` is the
 /// 1-based row that plays; without it every row plays.
 SpriteAnim applyOverride(SpriteAnim a, Object? override) {
   if (override is! Map) return a;
   final rows = override['rows'];
+  final frameW = (override['frame_w'] as num?)?.toInt();
   final sized = a.copyWith(
-    frameW: (override['frame_w'] as num?)?.toInt(),
+    frameW: frameW,
     frameH: (override['frame_h'] as num?)?.toInt(),
     fps: (override['fps'] as num?)?.toDouble(),
   );
   final n = (override['frames'] as num?)?.toInt();
-  final sliced = n == null ? sized : sized.withFrameCount(n) ?? sized;
+  final keepsGrid =
+      n != null &&
+      frameW != null &&
+      sized.kind == AnimKind.sheet &&
+      n >= 1 &&
+      n <= sized.cols * sized.rows;
+  final sliced = n == null
+      ? sized
+      : keepsGrid
+      ? SpriteAnim(
+          path: sized.path,
+          kind: sized.kind,
+          frameW: sized.frameW,
+          frameH: sized.frameH,
+          cols: sized.cols,
+          rows: sized.rows,
+          fps: sized.fps,
+          frameTotal: n,
+          playRow: sized.playRow,
+          zoom: sized.zoom,
+        )
+      : sized.withFrameCount(n) ?? sized;
   final rowed = rows is num && rows >= 1
       ? sliced.copyWith(playRow: rows.toInt() - 1)
       : sliced;
