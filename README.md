@@ -123,8 +123,8 @@ Add your itch.io API key once (kept in the system keyring) and Loot Silo
 lists every purchase, claim and bundle you own. "Download all missing"
 fetches, unpacks and files each pack as `Author/Pack`, with its cover and
 screenshots from the itch.io page. Packs you already have on disk are
-recognised and linked, not downloaded twice, and game builds and programs
-are skipped.
+recognised and linked, not downloaded twice. Files itch.io lists as game
+builds or programs are downloaded only after you confirm.
 
 ### Tabs, resume and themes
 

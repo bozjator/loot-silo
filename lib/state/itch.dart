@@ -139,17 +139,33 @@ final itchMatchesProvider = FutureProvider<List<ItchMatch>>((ref) async {
 
 /// Progress of one game's download or link.
 class ItchJob {
-  const ItchJob(this.status, {this.progress, this.error, this.done = false});
+  const ItchJob(
+    this.status, {
+    this.progress,
+    this.error,
+    this.done = false,
+    this.builds = const [],
+    this.hasAssets = false,
+  });
 
   final String status;
   final double? progress;
   final String? error;
   final bool done;
+
+  /// Uploads that look like game builds or programs: the download waits
+  /// for [ItchJobsNotifier.choose].
+  final List<String> builds;
+
+  /// With [builds]: there are asset uploads besides them.
+  final bool hasAssets;
+
+  bool get asking => builds.isNotEmpty;
 }
 
 /// Runs downloads one after another and links on demand, keyed by game id.
 class ItchJobsNotifier extends Notifier<Map<int, ItchJob>> {
-  final _queue = <OwnedKey>[];
+  final _queue = <(OwnedKey, BuildChoice)>[];
   var _running = false;
 
   @override
@@ -158,13 +174,28 @@ class ItchJobsNotifier extends Notifier<Map<int, ItchJob>> {
   void _set(int gameId, ItchJob job) => state = {...state, gameId: job};
 
   /// Queues downloads; each finished install triggers a library reload.
+  /// A game with uploads that look like builds stops at a question
+  /// ([ItchJob.builds]) while the rest of the queue goes on.
   void download(Iterable<OwnedKey> keys) {
     for (final k in keys) {
       final job = state[k.game.id];
       if (job != null && (job.error == null)) continue;
-      _queue.add(k);
+      _queue.add((k, BuildChoice.ask));
       _set(k.game.id, const ItchJob('Waiting'));
     }
+    _run();
+  }
+
+  /// Answers a game's build question: queues it again with [choice], or
+  /// with `null` drops the download.
+  void choose(OwnedKey k, BuildChoice? choice) {
+    if (!(state[k.game.id]?.asking ?? false)) return;
+    if (choice == null || choice == BuildChoice.ask) {
+      state = {...state}..remove(k.game.id);
+      return;
+    }
+    _queue.add((k, choice));
+    _set(k.game.id, const ItchJob('Waiting'));
     _run();
   }
 
@@ -173,7 +204,7 @@ class ItchJobsNotifier extends Notifier<Map<int, ItchJob>> {
     _running = true;
     try {
       while (_queue.isNotEmpty) {
-        final k = _queue.removeAt(0);
+        final (k, choice) = _queue.removeAt(0);
         final key = ref.read(itchKeyProvider).value;
         final root = ref.read(libraryProvider).value?.root;
         if (key == null || root == null) {
@@ -189,10 +220,17 @@ class ItchJobsNotifier extends Notifier<Map<int, ItchJob>> {
             workRoot: itchWorkRoot(ref.read(extractRootProvider)),
             onStatus: (s, progress) =>
                 _set(k.game.id, ItchJob(s, progress: progress)),
+            builds: choice,
           );
           _set(
             k.game.id,
-            result.ok
+            result.needsChoice
+                ? ItchJob(
+                    'Waiting for your choice',
+                    builds: result.builds,
+                    hasAssets: result.hasAssets,
+                  )
+                : result.ok
                 ? ItchJob('Installed in ${result.target}', done: true)
                 : ItchJob('Failed', error: result.error),
           );

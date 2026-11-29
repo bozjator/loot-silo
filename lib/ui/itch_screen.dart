@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../itch/itch_api.dart';
 import '../itch/itch_matcher.dart';
+import '../itch/itch_sync.dart' show BuildChoice;
 import '../state/itch.dart';
 import 'dashboard.dart' show openPackDetail;
 
@@ -223,9 +224,10 @@ class _Sync extends ConsumerWidget {
                   matches: missing,
                   empty: 'Every owned asset is in the library.',
                   hint:
-                      'Not in the library. Game builds and programs (Windows, '
-                      'macOS, Linux and Android files) are never downloaded, '
-                      'only assets. Tools and bundles from authors you already '
+                      'Not in the library. Files itch.io lists as game builds '
+                      'or programs (Windows, macOS, Linux and Android) are '
+                      'downloaded only if you say so. Tools and bundles from '
+                      'authors you already '
                       'have are left out of "Download all". Items from bundles '
                       'appear here only after you claim them on itch.io.',
                   bulkLabel: 'Download all missing (${bulk.length})',
@@ -385,7 +387,7 @@ class _GameTile extends ConsumerWidget {
     final jobs = ref.read(itchJobsProvider.notifier);
     final theme = Theme.of(context);
     final pack = match.pack;
-    final busy = job != null && !job.done && job.error == null;
+    final busy = job != null && !job.done && job.error == null && !job.asking;
     return ListTile(
       leading: SizedBox(
         width: 80,
@@ -413,7 +415,12 @@ class _GameTile extends ConsumerWidget {
                     '${pack.id}',
             ].join(' · '),
           ),
-          if (job != null)
+          if (job != null && job.asking)
+            _BuildQuestion(
+              job: job,
+              onChoice: (choice) => jobs.choose(match.key, choice),
+            )
+          else if (job != null)
             Text(
               job.error ?? job.status,
               style: TextStyle(
@@ -451,11 +458,70 @@ class _GameTile extends ConsumerWidget {
             ),
           if ((match.kind == MatchKind.missing ||
                   match.kind == MatchKind.inside) &&
-              !(job?.done ?? false))
+              !(job?.done ?? false) &&
+              !(job?.asking ?? false))
             OutlinedButton(
               onPressed: busy ? null : () => jobs.download([match.key]),
               child: Text(job?.error != null ? 'Retry' : 'Download'),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks whether to download uploads itch.io lists as game builds or
+/// programs; the seller sets those labels, so they can be wrong.
+class _BuildQuestion extends StatelessWidget {
+  const _BuildQuestion({required this.job, required this.onChoice});
+
+  final ItchJob job;
+
+  /// `null` cancels the download.
+  final ValueChanged<BuildChoice?> onChoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final files = job.builds.join(', ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            job.hasAssets
+                ? 'Some files look like a game build or program, not '
+                      'assets: $files. Download them too?'
+                : 'This looks like a game build or program, not assets: '
+                      '$files. Download it anyway?',
+            style: TextStyle(color: theme.colorScheme.tertiary),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              if (job.hasAssets) ...[
+                FilledButton.tonal(
+                  onPressed: () => onChoice(BuildChoice.skip),
+                  child: const Text('Assets only'),
+                ),
+                OutlinedButton(
+                  onPressed: () => onChoice(BuildChoice.include),
+                  child: const Text('Download them too'),
+                ),
+              ] else
+                FilledButton.tonal(
+                  onPressed: () => onChoice(BuildChoice.include),
+                  child: const Text('Download anyway'),
+                ),
+              TextButton(
+                onPressed: () => onChoice(null),
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
         ],
       ),
     );

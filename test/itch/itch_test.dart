@@ -355,6 +355,7 @@ void main() {
       libraryRoot: library.path,
       workRoot: p.join(tmp.path, 'work'),
       onStatus: (s, _) => statuses.add(s),
+      builds: BuildChoice.skip,
     );
     expect(result.error, isNull);
     expect(result.target, 'Orcs Inc/Orc Pack');
@@ -379,6 +380,126 @@ void main() {
     expect(author.itchUser, 'orcmaker');
     expect(Directory(p.join(tmp.path, 'work')).listSync(), isEmpty);
     expect(statuses, contains('Downloading Orc Pack.zip'));
+  });
+
+  group('installItchGame with uploads labelled as builds', () {
+    late Directory tmp;
+    late Directory library;
+    late List<String> requests;
+    late List<int> zip;
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('itch');
+      library = Directory(p.join(tmp.path, 'library'))..createSync();
+      requests = [];
+      zip = ZipEncoder().encodeBytes(
+        Archive()..add(ArchiveFile.string('ship/tile.png', 'png')),
+      );
+    });
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    ItchApi api(List<Map<String, Object?>> uploads) => ItchApi(
+      secret,
+      client: MockClient((r) async {
+        final path = '${r.url.host}${r.url.path}';
+        requests.add(path);
+        return switch (path) {
+          'api.itch.io/games/1/uploads' => http.Response(
+            jsonEncode({'uploads': uploads}),
+            200,
+          ),
+          'api.itch.io/uploads/5/download' => http.Response(
+            '',
+            302,
+            headers: {'location': 'https://cdn.example/ship.zip'},
+          ),
+          'cdn.example/ship.zip' => http.Response.bytes(zip, 200),
+          _ => http.Response('nope', 404),
+        };
+      }),
+    );
+
+    // An asset zip whose seller ticked the platform boxes (the "Ship RPG
+    // Tileset" case): it is the only upload.
+    Map<String, Object?> shipZip() => {
+      'id': 5,
+      'filename': 'tf_ship_.zip',
+      'size': zip.length,
+      'traits': ['p_windows', 'p_osx', 'p_linux'],
+    };
+
+    test('ask downloads nothing and hands the builds back', () async {
+      final result = await installItchGame(
+        api([
+          shipZip(),
+          {'id': 6, 'filename': 'License.pdf', 'type': 'documentation'},
+        ]),
+        key(1, 'Ship RPG Tileset'),
+        libraryRoot: library.path,
+        workRoot: p.join(tmp.path, 'work'),
+      );
+      expect(result.needsChoice, isTrue);
+      expect(result.ok, isFalse);
+      expect(result.error, isNull);
+      expect(result.builds, ['tf_ship_.zip']);
+      expect(result.hasAssets, isTrue);
+      expect(requests, ['api.itch.io/games/1/uploads']);
+      expect(library.listSync(), isEmpty);
+    });
+
+    test('ask when every upload is labelled a build', () async {
+      final result = await installItchGame(
+        api([shipZip()]),
+        key(1, 'Ship RPG Tileset'),
+        libraryRoot: library.path,
+        workRoot: p.join(tmp.path, 'work'),
+      );
+      expect(result.builds, ['tf_ship_.zip']);
+      expect(result.hasAssets, isFalse);
+      expect(library.listSync(), isEmpty);
+    });
+
+    test('include downloads them like any other upload', () async {
+      final result = await installItchGame(
+        api([shipZip()]),
+        key(1, 'Ship RPG Tileset'),
+        libraryRoot: library.path,
+        workRoot: p.join(tmp.path, 'work'),
+        builds: BuildChoice.include,
+      );
+      expect(result.error, isNull);
+      expect(result.needsChoice, isFalse);
+      expect(result.skipped, isEmpty);
+      expect(
+        File(p.join(library.path, result.target!, 'tile.png')).existsSync(),
+        isTrue,
+      );
+    });
+
+    test('skip with nothing else left is an error, not a block', () async {
+      final result = await installItchGame(
+        api([shipZip()]),
+        key(1, 'Ship RPG Tileset'),
+        libraryRoot: library.path,
+        workRoot: p.join(tmp.path, 'work'),
+        builds: BuildChoice.skip,
+      );
+      expect(result.error, 'Nothing left to download');
+      expect(result.skipped, ['tf_ship_.zip']);
+    });
+
+    test('no labelled builds: ask downloads straight away', () async {
+      final result = await installItchGame(
+        api([
+          {'id': 5, 'filename': 'tf_ship_.zip', 'size': zip.length},
+        ]),
+        key(1, 'Ship RPG Tileset'),
+        libraryRoot: library.path,
+        workRoot: p.join(tmp.path, 'work'),
+      );
+      expect(result.ok, isTrue);
+      expect(result.needsChoice, isFalse);
+    });
   });
 
   test('installItchGame leaves no work folder when a download fails', () async {

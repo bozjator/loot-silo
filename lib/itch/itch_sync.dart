@@ -14,8 +14,10 @@ import 'itch_api.dart';
 import 'itch_matcher.dart';
 import 'itch_page_scraper.dart';
 
-/// Uploads worth installing: no platform builds (exe/apk/app); the rest
-/// (asset archives, license PDFs, loose files) all go in.
+/// Uploads that look like assets: no platform builds (exe/apk/app); the
+/// rest (asset archives, license PDFs, loose files). Itch's labels are set
+/// by the seller and are often wrong, so the builds are only ever left out
+/// when the user says so ([BuildChoice]).
 List<ItchUpload> assetUploads(List<ItchUpload> uploads) => [
   for (final u in uploads)
     if (!u.isPlatformBuild) u,
@@ -101,15 +103,44 @@ Future<int> fetchItchMedia(
   return saved;
 }
 
+/// What [installItchGame] does with uploads itch labels as game builds or
+/// programs ([ItchUpload.isPlatformBuild]).
+enum BuildChoice {
+  /// Download nothing and hand them back to ask the user.
+  ask,
+
+  /// Leave them out (only when there are assets besides them).
+  skip,
+
+  /// Download them like the rest.
+  include,
+}
+
 class ItchInstallResult {
-  const ItchInstallResult({this.target, this.error, this.skipped = const []});
+  const ItchInstallResult({
+    this.target,
+    this.error,
+    this.skipped = const [],
+    this.builds = const [],
+    this.hasAssets = false,
+  });
 
   /// Library-relative folder of the new pack.
   final String? target;
   final String? error;
 
-  /// Uploads left out (platform builds).
+  /// Uploads left out (platform builds the user chose to skip).
   final List<String> skipped;
+
+  /// With [BuildChoice.ask]: the uploads that look like game builds or
+  /// programs. Nothing was downloaded; ask the user and run again.
+  final List<String> builds;
+
+  /// With [builds]: whether there are asset uploads besides them, so
+  /// [BuildChoice.skip] still downloads something.
+  final bool hasAssets;
+
+  bool get needsChoice => builds.isNotEmpty;
 
   bool get ok => error == null && target != null;
 }
@@ -126,13 +157,17 @@ Future<ImportOutcome> _import(ImportItem item, String library, String rel) =>
 /// file), then marks it as an itch pack and fetches its media.
 ///
 /// One upload becomes the pack's content; several become sub-folders.
-/// [workRoot] holds downloads and extraction and is cleaned up.
+/// [workRoot] holds downloads and extraction and is cleaned up. Uploads
+/// that look like game builds are never dropped on their own: [builds]
+/// says what to do with them, and [BuildChoice.ask] returns them in
+/// [ItchInstallResult.builds] without downloading anything.
 Future<ItchInstallResult> installItchGame(
   ItchApi api,
   OwnedKey key, {
   required String libraryRoot,
   required String workRoot,
   void Function(String status, double? progress)? onStatus,
+  BuildChoice builds = BuildChoice.ask,
 }) async {
   final game = key.game;
   final work = Directory(
@@ -143,16 +178,23 @@ Future<ItchInstallResult> installItchGame(
   );
   try {
     final all = await api.uploads(key);
-    final uploads = assetUploads(all);
-    final skipped = [
+    if (all.isEmpty) {
+      return const ItchInstallResult(error: 'No downloadable files');
+    }
+    final assets = assetUploads(all);
+    final flagged = [
       for (final u in all)
-        if (!uploads.contains(u)) u.filename,
+        if (!assets.contains(u)) u.filename,
     ];
+    if (flagged.isNotEmpty && builds == BuildChoice.ask) {
+      return ItchInstallResult(builds: flagged, hasAssets: assets.isNotEmpty);
+    }
+    final skip = flagged.isNotEmpty && builds == BuildChoice.skip;
+    final uploads = skip ? assets : all;
+    final skipped = skip ? flagged : const <String>[];
     if (uploads.isEmpty) {
       return ItchInstallResult(
-        error: all.isEmpty
-            ? 'No downloadable files'
-            : 'Only platform builds (${skipped.join(', ')})',
+        error: 'Nothing left to download',
         skipped: skipped,
       );
     }
